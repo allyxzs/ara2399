@@ -1,0 +1,40 @@
+name: Browser checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright pillow
+      - run: python -m playwright install --with-deps chromium
+      - run: python test.py --capture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: real-browser-captures
+          path: |
+            assets/screen.png
+            assets/demo.gif
+  publish-media:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: real-browser-captures
+          path: assets
+      - name: Embed real capture in documentation
+        run: |
+          python -c 'from pathlib import Path; [p.write_text(p.read_text().replace("<!-- real-demo -->", "![Screenshot](assets/screen.png)\n\n![Demo](assets/demo.gif)")) for p in Path(".").glob("README*.md")]'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/screen.png assets/demo.gif README*.md
+          git diff --cached --quiet || (git commit -m "docs: capture real browser demo" && git push)
